@@ -39,6 +39,8 @@ export default function DailyRating() {
     const [submitting, setSubmitting] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
 
+    const [evaluationType, setEvaluationType] = useState('daily');
+
     useEffect(() => {
         fetchEmployees();
     }, []);
@@ -59,7 +61,7 @@ export default function DailyRating() {
         setLoading(true);
 
         try {
-            const response = await evaluationAPI.getEmployeeKpis(employee._id, 'daily');
+            const response = await evaluationAPI.getEmployeeKpis(employee._id, evaluationType);
             setKpisToRate(response.data.data.kpis);
             setGroupedKpis(response.data.data.grouped);
 
@@ -111,7 +113,8 @@ export default function DailyRating() {
                 employeeId: selectedEmployee._id,
                 evaluationDate,
                 kpiRatings,
-                overallNotes
+                overallNotes,
+                evaluationType
             });
 
             toast.success('Evaluation submitted successfully!');
@@ -125,7 +128,7 @@ export default function DailyRating() {
             setOverallNotes('');
         } catch (error) {
             if (error.response?.data?.existingId) {
-                toast.error('An evaluation already exists for this date.');
+                toast.error(`An evaluation already exists for this ${evaluationType === 'daily' ? 'date' : 'period'}.`);
             } else {
                 toast.error(error.response?.data?.message || 'Failed to submit evaluation');
             }
@@ -189,8 +192,8 @@ export default function DailyRating() {
                     <div key={s.num} className="flex items-center">
                         <div className={`flex items-center gap-2 ${step >= s.num ? 'text-white' : 'text-dark-500'}`}>
                             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${step > s.num ? 'bg-emerald-500' :
-                                    step === s.num ? 'bg-primary-500' :
-                                        'bg-dark-700'
+                                step === s.num ? 'bg-primary-500' :
+                                    'bg-dark-700'
                                 }`}>
                                 {step > s.num ? <Check className="w-4 h-4" /> : s.num}
                             </div>
@@ -203,19 +206,36 @@ export default function DailyRating() {
                 ))}
             </div>
 
-            {/* Date Selector */}
+            {/* Date & Type Selector */}
             <div className="card p-4">
-                <div className="flex items-center gap-4">
-                    <Calendar className="w-5 h-5 text-primary-400" />
-                    <span className="text-dark-400">Evaluation Date:</span>
-                    <input
-                        type="date"
-                        value={evaluationDate}
-                        onChange={(e) => setEvaluationDate(e.target.value)}
-                        max={format(new Date(), 'yyyy-MM-dd')}
-                        className="input w-auto"
-                        disabled={step > 1}
-                    />
+                <div className="flex flex-wrap items-center gap-6">
+                    <div className="flex items-center gap-4">
+                        <Calendar className="w-5 h-5 text-primary-400" />
+                        <span className="text-dark-400">Date:</span>
+                        <input
+                            type="date"
+                            value={evaluationDate}
+                            onChange={(e) => setEvaluationDate(e.target.value)}
+                            max={format(new Date(), 'yyyy-MM-dd')}
+                            className="input w-auto"
+                            disabled={step > 1}
+                        />
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                        <Target className="w-5 h-5 text-primary-400" />
+                        <span className="text-dark-400">Type:</span>
+                        <select
+                            value={evaluationType}
+                            onChange={(e) => setEvaluationType(e.target.value)}
+                            className="input w-auto"
+                            disabled={step > 1}
+                        >
+                            <option value="daily">Daily Rating</option>
+                            <option value="weekly">Weekly Rating</option>
+                            <option value="monthly">Monthly Rating</option>
+                        </select>
+                    </div>
                 </div>
             </div>
 
@@ -358,8 +378,8 @@ export default function DailyRating() {
                                                                     type="button"
                                                                     onClick={() => updateRating(kpi._id, val)}
                                                                     className={`flex-1 py-3 rounded-xl flex items-center justify-center gap-2 transition-all ${ratings[kpi._id] === val
-                                                                            ? 'bg-primary-500 text-white'
-                                                                            : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
+                                                                        ? 'bg-primary-500 text-white'
+                                                                        : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
                                                                         }`}
                                                                 >
                                                                     <Star className={`w-4 h-4 ${ratings[kpi._id] >= val ? 'fill-current' : ''}`} />
@@ -373,8 +393,8 @@ export default function DailyRating() {
                                                                 type="button"
                                                                 onClick={() => updateRating(kpi._id, 1)}
                                                                 className={`flex-1 py-3 rounded-xl flex items-center justify-center gap-2 transition-all ${ratings[kpi._id] === 1
-                                                                        ? 'bg-emerald-500 text-white'
-                                                                        : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
+                                                                    ? 'bg-emerald-500 text-white'
+                                                                    : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
                                                                     }`}
                                                             >
                                                                 <CheckCircle className="w-5 h-5" />
@@ -384,8 +404,8 @@ export default function DailyRating() {
                                                                 type="button"
                                                                 onClick={() => updateRating(kpi._id, 0)}
                                                                 className={`flex-1 py-3 rounded-xl flex items-center justify-center gap-2 transition-all ${ratings[kpi._id] === 0
-                                                                        ? 'bg-red-500 text-white'
-                                                                        : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
+                                                                    ? 'bg-red-500 text-white'
+                                                                    : 'bg-dark-700 text-dark-300 hover:bg-dark-600'
                                                                     }`}
                                                             >
                                                                 <AlertCircle className="w-5 h-5" />
@@ -397,6 +417,7 @@ export default function DailyRating() {
                                                             type="number"
                                                             value={ratings[kpi._id]}
                                                             onChange={(e) => updateRating(kpi._id, e.target.value)}
+                                                            onWheel={(e) => e.target.blur()}
                                                             placeholder={`Enter value${kpi.displayConfig?.unit ? ` (${kpi.displayConfig.unit})` : ''}`}
                                                             className="input"
                                                             step="any"

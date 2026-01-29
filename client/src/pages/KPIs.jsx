@@ -454,6 +454,7 @@ export default function KPIs() {
                                             ...formData,
                                             target: { ...formData.target, value: parseFloat(e.target.value) }
                                         })}
+                                        onWheel={(e) => e.target.blur()}
                                         className="input"
                                         step="any"
                                     />

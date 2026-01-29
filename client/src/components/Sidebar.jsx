@@ -16,7 +16,7 @@ const navItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { path: '/employees', label: 'Employees', icon: Users },
     { path: '/kpis', label: 'KPI Engine', icon: Target },
-    { path: '/rate', label: 'Daily Rating', icon: ClipboardCheck },
+    { path: '/rate', label: 'Ratings', icon: ClipboardCheck },
     { path: '/reports', label: 'Reports', icon: FileBarChart },
     { path: '/settings', label: 'Settings', icon: Settings },
 ];

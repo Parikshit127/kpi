@@ -128,16 +128,7 @@ export default function Login() {
                         </div>
                     </form>
 
-                    {/* Demo credentials */}
-                    <div className="mt-8 p-4 rounded-xl bg-dark-800/50 border border-dark-700">
-                        <p className="text-xs text-dark-400 text-center mb-2">Demo Credentials</p>
-                        <p className="text-sm text-center text-dark-300">
-                            <span className="text-primary-400">Email:</span> admin@kpi.system
-                        </p>
-                        <p className="text-sm text-center text-dark-300">
-                            <span className="text-primary-400">Password:</span> Admin@123456
-                        </p>
-                    </div>
+
                 </div>
 
                 {/* Footer */}

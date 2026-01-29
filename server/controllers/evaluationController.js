@@ -5,7 +5,7 @@ const { asyncHandler } = require('../middleware');
 // @route   POST /api/evaluations
 // @access  Private
 const createEvaluation = asyncHandler(async (req, res) => {
-    const { employeeId, evaluationDate, kpiRatings, overallNotes } = req.body;
+    const { employeeId, evaluationDate, kpiRatings, overallNotes, evaluationType = 'daily' } = req.body;
 
     // Validate employee
     const employee = await Employee.findById(employeeId).populate('assignedKpis');
@@ -17,6 +17,14 @@ const createEvaluation = asyncHandler(async (req, res) => {
         });
     }
 
+    // Verify ownership - Only the Team Lead (Admin) of this employee can rate them
+    if (req.user.roleType === 'admin' && employee.admin.toString() !== req.user._id.toString()) {
+        return res.status(403).json({
+            success: false,
+            message: 'Not authorized to evaluate this employee'
+        });
+    }
+
     if (employee.status !== 'active' && employee.status !== 'probation') {
         return res.status(400).json({
             success: false,
@@ -24,17 +32,34 @@ const createEvaluation = asyncHandler(async (req, res) => {
         });
     }
 
-    // Check if evaluation already exists for this date
+    // Check if evaluation already exists for this period
     const evalDate = new Date(evaluationDate);
-    evalDate.setHours(0, 0, 0, 0);
-    const evalDateEnd = new Date(evalDate);
-    evalDateEnd.setHours(23, 59, 59, 999);
 
-    const existingEval = await Evaluation.findOne({
+    // Construct query based on type
+    let duplicateQuery = {
         employee: employeeId,
-        evaluationDate: { $gte: evalDate, $lte: evalDateEnd },
-        evaluationType: 'daily'
-    });
+        evaluationType
+    };
+
+    if (evaluationType === 'daily') {
+        const dateStart = new Date(evalDate);
+        dateStart.setHours(0, 0, 0, 0);
+        const dateEnd = new Date(evalDate);
+        dateEnd.setHours(23, 59, 59, 999);
+        duplicateQuery.evaluationDate = { $gte: dateStart, $lte: dateEnd };
+    } else if (evaluationType === 'weekly') {
+        // Calculate week number manually to match schema logic or just use date range for that week
+        const startOfYear = new Date(evalDate.getFullYear(), 0, 1);
+        const days = Math.floor((evalDate - startOfYear) / (24 * 60 * 60 * 1000));
+        const weekNumber = Math.ceil((days + startOfYear.getDay() + 1) / 7);
+        duplicateQuery.year = evalDate.getFullYear();
+        duplicateQuery.weekNumber = weekNumber;
+    } else if (evaluationType === 'monthly') {
+        duplicateQuery.year = evalDate.getFullYear();
+        duplicateQuery.monthNumber = evalDate.getMonth() + 1;
+    }
+
+    const existingEval = await Evaluation.findOne(duplicateQuery);
 
     if (existingEval) {
         return res.status(400).json({
@@ -101,7 +126,7 @@ const createEvaluation = asyncHandler(async (req, res) => {
     const evaluation = await Evaluation.create({
         employee: employeeId,
         evaluationDate: evalDate,
-        evaluationType: 'daily',
+        evaluationType,
         kpiRatings: processedRatings,
         scores: {
             rawScore,
