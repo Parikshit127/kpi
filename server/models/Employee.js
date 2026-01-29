@@ -60,10 +60,38 @@ const employeeSchema = new mongoose.Schema({
     avatar: {
         type: String,
         default: null
+    },
+    // Link to the Team Lead (Admin) who manages this employee
+    admin: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Admin',
+        required: true
+    },
+    password: {
+        type: String,
+        required: [true, 'Password is required'],
+        minlength: 8,
+        select: false
     }
 }, {
     timestamps: true
 });
+
+// Hash password before saving
+employeeSchema.pre('save', async function (next) {
+    if (!this.isModified('password')) return next();
+
+    const bcrypt = require('bcryptjs');
+    const salt = await bcrypt.genSalt(12);
+    this.password = await bcrypt.hash(this.password, salt);
+    next();
+});
+
+// Compare password method
+employeeSchema.methods.comparePassword = async function (candidatePassword) {
+    const bcrypt = require('bcryptjs');
+    return await bcrypt.compare(candidatePassword, this.password);
+};
 
 // Index for faster queries
 employeeSchema.index({ status: 1 });

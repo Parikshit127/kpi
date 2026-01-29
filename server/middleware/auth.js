@@ -22,25 +22,38 @@ const protect = async (req, res, next) => {
             // Verify token
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-            // Get admin from token
-            const admin = await Admin.findById(decoded.id);
+            // Get user from token (check Admin first, then Employee)
+            let user = await Admin.findById(decoded.id);
+            let role = 'admin';
 
-            if (!admin) {
+            if (!user) {
+                const { Employee } = require('../models');
+                user = await Employee.findById(decoded.id);
+                role = 'employee';
+            }
+
+            if (!user) {
                 return res.status(401).json({
                     success: false,
-                    message: 'Not authorized - Admin not found'
+                    message: 'Not authorized - User not found'
                 });
             }
 
-            if (!admin.isActive) {
+            if ((role === 'admin' && !user.isActive) || (role === 'employee' && user.status !== 'active')) {
                 return res.status(401).json({
                     success: false,
                     message: 'Not authorized - Account is deactivated'
                 });
             }
 
-            // Attach admin to request
-            req.admin = admin;
+            // Attach user to request
+            req.user = user;
+            req.user.roleType = role; // Explicitly set role type for controllers to check
+
+            // For backward compatibility (if any legacy code relies on req.admin)
+            if (role === 'admin') {
+                req.admin = user;
+            }
             next();
         } catch (error) {
             if (error.name === 'TokenExpiredError') {

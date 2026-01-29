@@ -4,6 +4,13 @@ const { body } = require('express-validator');
 const { authController } = require('../controllers');
 const { protect, validate } = require('../middleware');
 
+// @route   POST /api/auth/register
+router.post('/register', [
+    body('name').notEmpty().withMessage('Name is required'),
+    body('email').isEmail().withMessage('Please provide a valid email'),
+    body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters')
+], validate, authController.register);
+
 // @route   POST /api/auth/login
 router.post('/login', [
     body('email').isEmail().withMessage('Please provide a valid email'),

@@ -80,6 +80,13 @@ const kpiSchema = new mongoose.Schema({
     order: {
         type: Number,
         default: 0
+    },
+    // Link to the Team Lead (Admin) who created this KPI
+    // Null for system-wide default KPIs
+    admin: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Admin',
+        default: null
     }
 }, {
     timestamps: true

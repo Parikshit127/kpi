@@ -4,7 +4,7 @@ import api from '../services/api';
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-    const [admin, setAdmin] = useState(null);
+    const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
     const [isAuthenticated, setIsAuthenticated] = useState(false);
 
@@ -22,7 +22,9 @@ export function AuthProvider({ children }) {
         try {
             const response = await api.get('/auth/verify');
             if (response.data.success) {
-                setAdmin(response.data.data.admin);
+                // Backend now returns user object (unified) or admin/user
+                const userData = response.data.data.user || response.data.data.admin;
+                setUser(userData);
                 setIsAuthenticated(true);
             }
         } catch (error) {
@@ -37,7 +39,19 @@ export function AuthProvider({ children }) {
         const response = await api.post('/auth/login', { email, password });
         if (response.data.success) {
             localStorage.setItem('kpi_token', response.data.data.token);
-            setAdmin(response.data.data.admin);
+            const userData = response.data.data.user || response.data.data.admin;
+            setUser(userData);
+            setIsAuthenticated(true);
+            return response.data;
+        }
+        throw new Error(response.data.message);
+    };
+
+    const register = async (name, email, password) => {
+        const response = await api.post('/auth/register', { name, email, password });
+        if (response.data.success) {
+            localStorage.setItem('kpi_token', response.data.data.token);
+            setUser(response.data.data.user);
             setIsAuthenticated(true);
             return response.data;
         }
@@ -46,23 +60,25 @@ export function AuthProvider({ children }) {
 
     const logout = () => {
         localStorage.removeItem('kpi_token');
-        setAdmin(null);
+        setUser(null);
         setIsAuthenticated(false);
     };
 
     const updateProfile = async (data) => {
         const response = await api.put('/auth/profile', data);
         if (response.data.success) {
-            setAdmin({ ...admin, ...response.data.data });
+            setUser({ ...user, ...response.data.data });
         }
         return response.data;
     };
 
     const value = {
-        admin,
+        user,
+        admin: user, // Alias for backward compatibility if components use 'admin'
         loading,
         isAuthenticated,
         login,
+        register,
         logout,
         updateProfile,
         checkAuth

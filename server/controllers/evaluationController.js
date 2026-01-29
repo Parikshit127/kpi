@@ -135,7 +135,7 @@ const createEvaluation = asyncHandler(async (req, res) => {
 const updateEvaluation = asyncHandler(async (req, res) => {
     const { kpiRatings, overallNotes } = req.body;
 
-    let evaluation = await Evaluation.findById(req.params.id);
+    let evaluation = await Evaluation.findById(req.params.id).populate('employee');
 
     if (!evaluation) {
         return res.status(404).json({
@@ -272,7 +272,7 @@ const getEvaluation = asyncHandler(async (req, res) => {
 // @route   DELETE /api/evaluations/:id
 // @access  Private
 const deleteEvaluation = asyncHandler(async (req, res) => {
-    const evaluation = await Evaluation.findById(req.params.id);
+    const evaluation = await Evaluation.findById(req.params.id).populate('employee');
 
     if (!evaluation) {
         return res.status(404).json({

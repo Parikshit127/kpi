@@ -4,11 +4,18 @@ const { asyncHandler } = require('../middleware');
 // @desc    Get main dashboard data
 // @route   GET /api/dashboard
 // @access  Private
+// @desc    Get main dashboard data
+// @route   GET /api/dashboard
+// @access  Private
 const getDashboard = asyncHandler(async (req, res) => {
     const now = new Date();
 
-    // Get all active employees
-    const employees = await Employee.find({ status: { $in: ['active', 'probation'] } })
+    // Get all active employees mapped to this admin
+    const adminId = req.user.roleType === 'admin' ? req.user._id : req.user.admin;
+    const employees = await Employee.find({
+        status: { $in: ['active', 'probation'] },
+        admin: adminId
+    })
         .select('name role performanceCache status');
 
     // Team statistics
@@ -78,15 +85,25 @@ const getDashboard = asyncHandler(async (req, res) => {
                 e.performanceCache.trend === 'declining' ? 'Declining trend' : 'Needs improvement'
         }));
 
+    // Get available employee IDs for scoping
+    const employeeIds = employees.map(e => e._id);
+
     // Get recent evaluations
-    const recentEvaluations = await Evaluation.find({ evaluationType: 'daily' })
+    const recentEvaluations = await Evaluation.find({
+        evaluationType: 'daily',
+        employee: { $in: employeeIds }
+    })
         .populate('employee', 'name role')
         .sort({ createdAt: -1 })
         .limit(10)
         .select('employee evaluationDate scores performanceBand');
 
     // KPI health overview
-    const kpis = await KPI.find({ isActive: true });
+    // Only fetch KPIs relevant to this admin (system default or owned)
+    const kpis = await KPI.find({
+        isActive: true,
+        $or: [{ isSystemDefault: true }, { admin: adminId }]
+    });
 
     // Get today's date range
     const todayStart = new Date(now);
@@ -97,14 +114,15 @@ const getDashboard = asyncHandler(async (req, res) => {
     // Get today's evaluations for KPI health
     const todayEvals = await Evaluation.find({
         evaluationType: 'daily',
-        evaluationDate: { $gte: todayStart, $lte: todayEnd }
+        evaluationDate: { $gte: todayStart, $lte: todayEnd },
+        employee: { $in: employeeIds }
     });
 
     // Calculate KPI health
     const kpiHealth = kpis.map(kpi => {
         const relevantRatings = [];
-        todayEvals.forEach(eval => {
-            const rating = eval.kpiRatings.find(r => r.kpi.toString() === kpi._id.toString());
+        todayEvals.forEach(evaluation => {
+            const rating = evaluation.kpiRatings.find(r => r.kpi.toString() === kpi._id.toString());
             if (rating) relevantRatings.push(rating.score);
         });
 
@@ -210,12 +228,23 @@ const getLeaderboard = asyncHandler(async (req, res) => {
             startDate = new Date(now.getFullYear(), now.getMonth(), 1);
     }
 
+    // Get admin ID
+    const adminId = req.user.roleType === 'admin' ? req.user._id : req.user.admin;
+
+    // Get active employee IDs for this admin
+    const employees = await Employee.find({
+        status: { $in: ['active', 'probation'] },
+        admin: adminId
+    }).select('_id');
+    const employeeIds = employees.map(e => e._id);
+
     // Aggregate scores by employee
     const leaderboard = await Evaluation.aggregate([
         {
             $match: {
                 evaluationType: 'daily',
-                evaluationDate: { $gte: startDate, $lte: now }
+                evaluationDate: { $gte: startDate, $lte: now },
+                employee: { $in: employeeIds }
             }
         },
         {
@@ -280,17 +309,28 @@ const getKpiAnalytics = asyncHandler(async (req, res) => {
             startDate = new Date(now.getFullYear(), now.getMonth(), 1);
     }
 
-    // Get all evaluations in the period
+    // Get admin ID
+    const adminId = req.user.roleType === 'admin' ? req.user._id : req.user.admin;
+
+    // Get active employee IDs for this admin
+    const employees = await Employee.find({
+        status: { $in: ['active', 'probation'] },
+        admin: adminId
+    }).select('_id');
+    const employeeIds = employees.map(e => e._id);
+
+    // Get all evaluations in the period for these employees
     const evaluations = await Evaluation.find({
         evaluationType: 'daily',
-        evaluationDate: { $gte: startDate, $lte: now }
+        evaluationDate: { $gte: startDate, $lte: now },
+        employee: { $in: employeeIds }
     }).populate('kpiRatings.kpi', 'name category weight');
 
     // Aggregate KPI performance
     const kpiPerformance = {};
 
-    evaluations.forEach(eval => {
-        eval.kpiRatings.forEach(rating => {
+    evaluations.forEach(evaluation => {
+        evaluation.kpiRatings.forEach(rating => {
             if (!rating.kpi) return;
 
             const kpiId = rating.kpi._id.toString();

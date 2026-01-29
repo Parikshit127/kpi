@@ -8,16 +8,52 @@ const getKpis = asyncHandler(async (req, res) => {
     const { category, frequency, isActive, search } = req.query;
 
     // Build query
-    let query = {};
+    let query = {
+        // Show system defaults + KPIs created by this admin
+        $or: [
+            { isSystemDefault: true },
+            { admin: req.user.roleType === 'admin' ? req.user._id : req.user.admin }
+        ]
+    };
 
     if (category) query.category = category;
     if (frequency) query.frequency = frequency;
     if (isActive !== undefined) query.isActive = isActive === 'true';
     if (search) {
-        query.$or = [
-            { name: { $regex: search, $options: 'i' } },
-            { description: { $regex: search, $options: 'i' } }
+        query.$and = [
+            // Current query conditions
+            query.$or ? { $or: query.$or } : {},
+            // Search condition
+            {
+                $or: [
+                    { name: { $regex: search, $options: 'i' } },
+                    { description: { $regex: search, $options: 'i' } }
+                ]
+            }
         ];
+        // Clean up the temporary struct (slightly redundant but safe)
+        delete query.$or;
+        // Re-construct properly for mongoose
+        // Actually simplest is:
+        query = {
+            $and: [
+                {
+                    $or: [
+                        { isSystemDefault: true },
+                        { admin: req.user.roleType === 'admin' ? req.user._id : req.user.admin }
+                    ]
+                },
+                {
+                    $or: [
+                        { name: { $regex: search, $options: 'i' } },
+                        { description: { $regex: search, $options: 'i' } }
+                    ]
+                }
+            ]
+        };
+        if (category) query.category = category;
+        if (frequency) query.frequency = frequency;
+        if (isActive !== undefined) query.isActive = isActive === 'true';
     }
 
     const kpis = await KPI.find(query).sort({ category: 1, order: 1 });
@@ -48,7 +84,13 @@ const getKpis = asyncHandler(async (req, res) => {
 // @route   GET /api/kpis/:id
 // @access  Private
 const getKpi = asyncHandler(async (req, res) => {
-    const kpi = await KPI.findById(req.params.id);
+    const kpi = await KPI.findOne({
+        _id: req.params.id,
+        $or: [
+            { isSystemDefault: true },
+            { admin: req.user.roleType === 'admin' ? req.user._id : req.user.admin }
+        ]
+    });
 
     if (!kpi) {
         return res.status(404).json({
@@ -57,10 +99,12 @@ const getKpi = asyncHandler(async (req, res) => {
         });
     }
 
-    // Get employees assigned to this KPI
+    // Get employees assigned to this KPI (scoped to admin)
+    const adminId = req.user.roleType === 'admin' ? req.user._id : req.user.admin;
     const assignedEmployees = await Employee.find({
         assignedKpis: kpi._id,
-        status: 'active'
+        status: 'active',
+        admin: adminId
     }).select('name role');
 
     res.status(200).json({
@@ -76,6 +120,14 @@ const getKpi = asyncHandler(async (req, res) => {
 // @route   POST /api/kpis
 // @access  Private
 const createKpi = asyncHandler(async (req, res) => {
+    // Only admins can create KPIs
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can create KPIs'
+        });
+    }
+
     const {
         name,
         description,
@@ -88,7 +140,11 @@ const createKpi = asyncHandler(async (req, res) => {
     } = req.body;
 
     // Validate weight (total weights shouldn't exceed 100 per category ideally)
-    const existingKpis = await KPI.find({ category, isActive: true });
+    const existingKpis = await KPI.find({
+        category,
+        isActive: true,
+        $or: [{ isSystemDefault: true }, { admin: req.user._id }]
+    });
     const totalWeight = existingKpis.reduce((sum, k) => sum + k.weight, 0);
 
     if (totalWeight + (weight || 10) > 100) {
@@ -109,7 +165,8 @@ const createKpi = asyncHandler(async (req, res) => {
         frequency: frequency || 'daily',
         displayConfig,
         order,
-        isSystemDefault: false
+        isSystemDefault: false,
+        admin: req.user._id // Assign to creator
     });
 
     res.status(201).json({
@@ -123,6 +180,14 @@ const createKpi = asyncHandler(async (req, res) => {
 // @route   PUT /api/kpis/:id
 // @access  Private
 const updateKpi = asyncHandler(async (req, res) => {
+    // Only admins can update KPIs
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can update KPIs'
+        });
+    }
+
     const {
         name,
         description,
@@ -135,12 +200,22 @@ const updateKpi = asyncHandler(async (req, res) => {
         displayConfig
     } = req.body;
 
-    let kpi = await KPI.findById(req.params.id);
+    // Ensure we can only update our own KPIs
+    let kpi = await KPI.findOne({ _id: req.params.id, admin: req.user._id });
 
     if (!kpi) {
+        // Check if it's a system default KPI
+        const systemKpi = await KPI.findOne({ _id: req.params.id, isSystemDefault: true });
+        if (systemKpi) {
+            return res.status(403).json({
+                success: false,
+                message: 'Cannot modify system default KPIs. Create a new one instead.'
+            });
+        }
+
         return res.status(404).json({
             success: false,
-            message: 'KPI not found'
+            message: 'KPI not found or not authorized'
         });
     }
 
@@ -168,12 +243,29 @@ const updateKpi = asyncHandler(async (req, res) => {
 // @route   DELETE /api/kpis/:id
 // @access  Private
 const deleteKpi = asyncHandler(async (req, res) => {
-    const kpi = await KPI.findById(req.params.id);
+    // Only admins can delete KPIs
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can delete KPIs'
+        });
+    }
+
+    // Ensure we can only delete our own KPIs
+    const kpi = await KPI.findOne({ _id: req.params.id, admin: req.user._id });
 
     if (!kpi) {
+        // Check if it's a system default KPI
+        const systemKpi = await KPI.findOne({ _id: req.params.id, isSystemDefault: true });
+        if (systemKpi) {
+            return res.status(403).json({
+                success: false,
+                message: 'Cannot delete system default KPIs.'
+            });
+        }
         return res.status(404).json({
             success: false,
-            message: 'KPI not found'
+            message: 'KPI not found or not authorized'
         });
     }
 
@@ -204,7 +296,15 @@ const deleteKpi = asyncHandler(async (req, res) => {
 // @route   PATCH /api/kpis/:id/toggle
 // @access  Private
 const toggleKpiStatus = asyncHandler(async (req, res) => {
-    const kpi = await KPI.findById(req.params.id);
+    // Only admins can toggle KPIs
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can toggle KPIs'
+        });
+    }
+
+    const kpi = await KPI.findOne({ _id: req.params.id, admin: req.user._id });
 
     if (!kpi) {
         return res.status(404).json({

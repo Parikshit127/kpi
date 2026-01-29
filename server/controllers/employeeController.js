@@ -8,7 +8,8 @@ const getEmployees = asyncHandler(async (req, res) => {
     const { status, search, sortBy = 'name', sortOrder = 'asc' } = req.query;
 
     // Build query
-    let query = {};
+    // Scope to current admin/team lead
+    let query = { admin: req.user.roleType === 'admin' ? req.user._id : req.user.admin };
 
     if (status && status !== 'all') {
         query.status = status;
@@ -52,8 +53,11 @@ const getEmployees = asyncHandler(async (req, res) => {
 // @route   GET /api/employees/:id
 // @access  Private
 const getEmployee = asyncHandler(async (req, res) => {
-    const employee = await Employee.findById(req.params.id)
-        .populate('assignedKpis');
+    const employee = await Employee.findOne({
+        _id: req.params.id,
+        // Ensure access rights
+        admin: req.user.roleType === 'admin' ? req.user._id : req.user.admin
+    }).populate('assignedKpis');
 
     if (!employee) {
         return res.status(404).json({
@@ -81,20 +85,34 @@ const getEmployee = asyncHandler(async (req, res) => {
 // @route   POST /api/employees
 // @access  Private
 const createEmployee = asyncHandler(async (req, res) => {
-    const { name, email, role, department, dateJoined, status, notes, assignedKpis } = req.body;
+    // Only admins can create employees
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can create employees'
+        });
+    }
 
-    // If no KPIs assigned, get all active daily KPIs by default
+    const { name, email, role, department, dateJoined, status, notes, assignedKpis, password } = req.body;
+
+    // If no KPIs assigned, get all active daily KPIs by default (scoped + system)
     let kpisToAssign = assignedKpis;
     if (!kpisToAssign || kpisToAssign.length === 0) {
-        const defaultKpis = await KPI.find({ isActive: true, frequency: 'daily' }).select('_id');
+        const defaultKpis = await KPI.find({
+            isActive: true,
+            frequency: 'daily',
+            $or: [{ isSystemDefault: true }, { admin: req.user._id }]
+        }).select('_id');
         kpisToAssign = defaultKpis.map(k => k._id);
     }
 
     const employee = await Employee.create({
         name,
         email,
+        password: password || 'Employee@123', // Default password if not provided
         role,
         department,
+        admin: req.user._id, // Assign to current admin
         dateJoined: dateJoined || new Date(),
         status: status || 'active',
         notes,
@@ -114,9 +132,17 @@ const createEmployee = asyncHandler(async (req, res) => {
 // @route   PUT /api/employees/:id
 // @access  Private
 const updateEmployee = asyncHandler(async (req, res) => {
+    // Only admins can update their employees
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can update employees'
+        });
+    }
+
     const { name, email, role, department, dateJoined, status, notes, assignedKpis } = req.body;
 
-    let employee = await Employee.findById(req.params.id);
+    let employee = await Employee.findOne({ _id: req.params.id, admin: req.user._id });
 
     if (!employee) {
         return res.status(404).json({
@@ -149,7 +175,8 @@ const updateEmployee = asyncHandler(async (req, res) => {
 // @route   DELETE /api/employees/:id
 // @access  Private
 const deleteEmployee = asyncHandler(async (req, res) => {
-    const employee = await Employee.findById(req.params.id);
+    // Ensure we can only delete our own employees
+    const employee = await Employee.findOne({ _id: req.params.id, admin: req.user._id });
 
     if (!employee) {
         return res.status(404).json({
@@ -182,8 +209,8 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
         });
     }
 
-    const employee = await Employee.findByIdAndUpdate(
-        req.params.id,
+    const employee = await Employee.findOneAndUpdate(
+        { _id: req.params.id, admin: req.user._id },
         { status },
         { new: true }
     );
@@ -206,6 +233,14 @@ const updateEmployeeStatus = asyncHandler(async (req, res) => {
 // @route   PUT /api/employees/:id/kpis
 // @access  Private
 const assignKpis = asyncHandler(async (req, res) => {
+    // Only admins can assign KPIs
+    if (req.user.roleType !== 'admin') {
+        return res.status(403).json({
+            success: false,
+            message: 'Only Team Leads (Admins) can assign KPIs'
+        });
+    }
+
     const { kpiIds } = req.body;
 
     if (!kpiIds || !Array.isArray(kpiIds)) {
@@ -215,18 +250,22 @@ const assignKpis = asyncHandler(async (req, res) => {
         });
     }
 
-    // Validate KPI IDs
-    const validKpis = await KPI.find({ _id: { $in: kpiIds }, isActive: true });
+    // Validate KPI IDs (scoped + system)
+    const validKpis = await KPI.find({
+        _id: { $in: kpiIds },
+        isActive: true,
+        $or: [{ isSystemDefault: true }, { admin: req.user._id }]
+    });
 
     if (validKpis.length !== kpiIds.length) {
         return res.status(400).json({
             success: false,
-            message: 'Some KPI IDs are invalid or inactive'
+            message: 'Some KPI IDs are invalid, inactive, or not authorized'
         });
     }
 
-    const employee = await Employee.findByIdAndUpdate(
-        req.params.id,
+    const employee = await Employee.findOneAndUpdate(
+        { _id: req.params.id, admin: req.user._id },
         { assignedKpis: kpiIds },
         { new: true }
     ).populate('assignedKpis', 'name category frequency');

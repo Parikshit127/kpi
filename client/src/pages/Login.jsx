@@ -117,6 +117,15 @@ export default function Login() {
                                 'Sign In'
                             )}
                         </button>
+
+                        <div className="text-center mt-4">
+                            <p className="text-dark-400">
+                                Don't have an account?{' '}
+                                <a href="/signup" className="text-primary-400 hover:text-primary-300 transition-colors">
+                                    Sign Up
+                                </a>
+                            </p>
+                        </div>
                     </form>
 
                     {/* Demo credentials */}
