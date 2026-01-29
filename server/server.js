@@ -19,9 +19,7 @@ connectDB();
 
 // Middleware
 app.use(cors({
-    origin: process.env.NODE_ENV === 'production'
-        ? process.env.FRONTEND_URL
-        : ['http://localhost:5173', 'http://localhost:3000'],
+    origin: '*', // Temporarily allow all origins to fix CORS error
     credentials: true
 }));
 app.use(express.json());
